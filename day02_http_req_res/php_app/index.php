@@ -13,6 +13,12 @@ $PRODUCTS = [
     ['id' => 5, 'name' => 'The Pragmatic Programmer', 'category' => 'books', 'price' => 42.00],
 ];
 
+function sendJson(int $status, array $payload): void {
+    http_response_code($status);
+    echo json_encode($payload);
+    exit;
+}
+
 if ($method === 'GET' && $path === '/products') {
     $category = $_GET['category'] ?? null;
     $results = $PRODUCTS;
@@ -24,30 +30,46 @@ if ($method === 'GET' && $path === '/products') {
         ));
     }
 
-
-http_response_code(200);
-echo json_encode(['success' => true, 'count' =>
-count($results), 'data' => $results]);
-exit;
+    sendJson(200, ['success' => true, 'count' => count($results), 'data' => $results]);
 }
 
 if ($method === 'POST' && $path === '/products') {
-    $rawBody = file_get_contents('php://input');
 
-    $data = json_decode($rawBody, true);
+    $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
+    if (stripos($contentType, 'application/json') === false) {
+        sendJson(400, ['success' => false, 'error' => 'Content-Type must be application/json']);
+    }
+
+    try {
+        $rawBody = file_get_contents('php://input');
+        $data = json_decode($rawBody, true, 512, JSON_THROW_ON_ERROR);
+        if (!is_array($data)) {
+            throw new InvalidArgumentException('Invalid JSON object');
+        }
+    } catch (Throwable $e) {
+        sendJson(400, ['success' => false, 'error' => 'Invalid JSON payload']);
+    }
+
+    $name = $data['name'] ?? null;
+    $price = $data['price'] ?? null;
+
+    if (!is_string($name) || trim($name) === '') {
+        sendJson(400, ['success' => false, 'error' => "Field 'name' is required"]);
+    }
+
+    if (!is_numeric($price) || is_bool($price) || (float) $price <= 0) {
+        sendJson(400, ['success' => false, 'error' => "Field 'price' must be a positive number"]);
+    }
 
     $newProduct = [
         'id' => count($PRODUCTS) + 1,
-        'name' => $data['name'],
-        'category' => $data['category'] ?? 'general',
-        'price' => (float) $data['price'],
+        'name' => trim($name),
+        'category' => trim((string) ($data['category'] ?? 'general')) ?: 'general',
+        'price' => (float) $price,
     ];
     $PRODUCTS[] = $newProduct;
 
-    http_response_code(201);
-    echo json_encode(['success' => true, 'data' => $newProduct]);
-    exit;
+    sendJson(201, ['success' => true, 'data' => $newProduct]);
 }
 
-http_response_code(404);
-echo json_encode(['success' => false, 'error' => 'Not Found']);
+sendJson(404, ['success' => false, 'error' => 'Not Found']);
